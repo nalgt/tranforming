@@ -1,0 +1,1773 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTML / PY → EXE Builder</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root {
+  --bg:      #08080e;
+  --surface: #0e0e1a;
+  --panel:   #131320;
+  --border:  #1e1e35;
+  --accent:  #6c63ff;
+  --accent2: #ff6584;
+  --green:   #00e5a0;
+  --yellow:  #ffd166;
+  --text:    #e0e0f0;
+  --muted:   #555570;
+  --glow:    rgba(108,99,255,0.25);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;overflow-x:hidden}
+
+/* ── Noise texture ── */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:0;opacity:0.6;
+}
+
+/* ── Grid lines ── */
+body::after{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(108,99,255,0.04) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(108,99,255,0.04) 1px,transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;z-index:0;
+}
+
+.wrap{position:relative;z-index:1;max-width:860px;margin:0 auto;padding:40px 20px 80px;}
+
+/* ── Header ── */
+header{text-align:center;margin-bottom:56px;}
+.badge{
+  display:inline-block;font-family:'JetBrains Mono',monospace;font-size:11px;
+  font-weight:700;letter-spacing:3px;color:var(--accent);
+  background:rgba(108,99,255,0.1);border:1px solid rgba(108,99,255,0.3);
+  padding:5px 14px;border-radius:20px;margin-bottom:18px;
+}
+h1{
+  font-size:clamp(2.4rem,7vw,4.2rem);font-weight:800;line-height:1.05;
+  letter-spacing:-1px;
+  background:linear-gradient(135deg,#fff 30%,var(--accent) 70%,var(--accent2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  margin-bottom:14px;
+}
+.sub{font-size:1rem;color:var(--muted);line-height:1.6;max-width:520px;margin:0 auto;}
+
+/* ── Steps ── */
+.steps{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:12px;
+  margin-bottom:40px;
+}
+.step{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;padding:16px 14px;position:relative;overflow:hidden;
+}
+.step::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--accent),var(--accent2));opacity:0.6;
+}
+.step-n{
+  font-family:'JetBrains Mono',monospace;font-size:28px;font-weight:800;
+  color:rgba(108,99,255,0.15);line-height:1;margin-bottom:6px;
+}
+.step-t{font-size:12px;font-weight:700;color:var(--text);letter-spacing:0.5px;}
+.step-d{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5;}
+
+/* ── Main card ── */
+.card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;overflow:hidden;margin-bottom:20px;
+}
+.card-head{
+  background:var(--panel);padding:14px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;
+}
+.card-head-dot{
+  width:10px;height:10px;border-radius:50%;background:var(--accent);
+  box-shadow:0 0 8px var(--accent);
+}
+.card-title{font-size:12px;font-weight:700;letter-spacing:2px;color:var(--text);}
+.card-body{padding:20px;}
+
+/* ── Drop zone ── */
+#dropzone{
+  border:2px dashed var(--border);border-radius:10px;
+  padding:40px 20px;text-align:center;cursor:pointer;
+  transition:border-color 0.2s,background 0.2s;position:relative;
+}
+#dropzone:hover,#dropzone.drag{border-color:var(--accent);background:rgba(108,99,255,0.05);}
+#dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.dz-icon{font-size:36px;margin-bottom:10px;}
+.dz-text{font-size:13px;color:var(--muted);}
+.dz-text b{color:var(--text);}
+#file-name{
+  font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green);
+  margin-top:10px;display:none;
+}
+
+/* ── Form fields ── */
+.field{margin-bottom:14px;}
+.field label{display:block;font-size:11px;font-weight:700;letter-spacing:1.5px;color:var(--muted);margin-bottom:6px;}
+.field input,.field select,.field textarea{
+  width:100%;background:#0b0b16;border:1px solid var(--border);
+  color:var(--text);padding:10px 12px;border-radius:8px;
+  font-family:'JetBrains Mono',monospace;font-size:12px;
+  outline:none;transition:border-color 0.15s;
+}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);}
+.field textarea{resize:vertical;min-height:70px;}
+.field select option{background:#0e0e1a;}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
+
+/* ── Checkbox group ── */
+.check-group{display:flex;flex-wrap:wrap;gap:8px;}
+.check-chip{
+  display:flex;align-items:center;gap:6px;
+  background:#0b0b16;border:1px solid var(--border);
+  padding:7px 12px;border-radius:20px;cursor:pointer;
+  font-size:11px;font-weight:700;transition:all 0.12s;user-select:none;
+}
+.check-chip:has(input:checked){background:rgba(108,99,255,0.15);border-color:var(--accent);color:var(--accent);}
+.check-chip input{display:none;}
+
+/* ── Icon picker ── */
+.icon-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.icon-opt{
+  width:36px;height:36px;font-size:18px;display:flex;align-items:center;justify-content:center;
+  background:#0b0b16;border:1px solid var(--border);border-radius:8px;cursor:pointer;
+  transition:all 0.12s;
+}
+.icon-opt.sel{border-color:var(--accent);background:rgba(108,99,255,0.15);}
+
+/* ── Generate button ── */
+#genBtn{
+  width:100%;padding:16px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  border:none;border-radius:10px;color:#fff;font-family:'Syne',sans-serif;
+  font-size:15px;font-weight:800;letter-spacing:1px;cursor:pointer;
+  box-shadow:0 0 30px rgba(108,99,255,0.4);
+  transition:transform 0.1s,box-shadow 0.15s;position:relative;overflow:hidden;
+}
+#genBtn::before{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,0.12),transparent);
+  transform:translateX(-100%);transition:transform 0.5s;
+}
+#genBtn:hover::before{transform:translateX(100%);}
+#genBtn:hover{box-shadow:0 0 50px rgba(108,99,255,0.6);}
+#genBtn:active{transform:scale(0.98);}
+#genBtn:disabled{opacity:0.4;cursor:not-allowed;}
+
+/* ── Progress ── */
+#progress-wrap{display:none;margin-top:14px;}
+.prog-bar-bg{height:4px;background:#1a1a2e;border-radius:2px;overflow:hidden;}
+.prog-bar{height:4px;background:linear-gradient(90deg,var(--accent),var(--green));border-radius:2px;width:0;transition:width 0.3s;}
+.prog-label{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);margin-top:6px;}
+
+/* ── Output ── */
+#output{
+  display:none;margin-top:20px;
+  background:var(--surface);border:1px solid rgba(0,229,160,0.3);
+  border-radius:16px;overflow:hidden;
+}
+.out-head{
+  background:rgba(0,229,160,0.08);padding:14px 20px;border-bottom:1px solid rgba(0,229,160,0.15);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.out-title{font-size:12px;font-weight:700;letter-spacing:2px;color:var(--green);}
+.out-body{padding:20px;}
+
+.dl-btn{
+  display:inline-flex;align-items:center;gap:8px;
+  background:rgba(0,229,160,0.1);border:1px solid rgba(0,229,160,0.4);
+  color:var(--green);padding:10px 18px;border-radius:8px;
+  font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;
+  cursor:pointer;text-decoration:none;transition:all 0.12s;
+  margin-right:10px;margin-bottom:8px;
+}
+.dl-btn:hover{background:rgba(0,229,160,0.2);}
+
+/* ── Instructions ── */
+.inst{margin-top:20px;}
+.inst-step{
+  display:flex;gap:14px;padding:12px 0;
+  border-bottom:1px solid var(--border);
+}
+.inst-step:last-child{border-bottom:none;}
+.inst-n{
+  font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;
+  color:var(--accent);background:rgba(108,99,255,0.1);
+  border:1px solid rgba(108,99,255,0.3);border-radius:6px;
+  padding:3px 8px;height:fit-content;white-space:nowrap;flex-shrink:0;
+}
+.inst-t{font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px;}
+.inst-d{font-size:12px;color:var(--muted);line-height:1.6;}
+code{
+  background:#0b0b16;border:1px solid var(--border);
+  padding:1px 5px;border-radius:4px;
+  font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--yellow);
+}
+
+/* ── HTA warning ── */
+.warn-box{
+  background:rgba(255,101,132,0.06);border:1px solid rgba(255,101,132,0.25);
+  border-radius:12px;padding:16px 18px;margin-bottom:24px;
+  display:flex;gap:14px;align-items:flex-start;
+}
+.warn-icon{font-size:22px;flex-shrink:0;}
+.warn-title{font-size:12px;font-weight:700;letter-spacing:1px;color:var(--accent2);margin-bottom:4px;}
+.warn-text{font-size:12px;color:var(--muted);line-height:1.6;}
+
+/* ── File tree ── */
+.tree{
+  background:#070710;border:1px solid var(--border);border-radius:8px;
+  padding:14px 16px;font-family:'JetBrains Mono',monospace;font-size:12px;
+  color:var(--muted);line-height:2;margin-top:10px;
+}
+.tree .dir{color:var(--accent);}
+.tree .file{color:var(--text);}
+.tree .desc{color:#3a3a55;font-size:10px;}
+
+@media(max-width:600px){
+  .steps,.row2,.row3{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge">HTML / PY → EXE BUILDER</div>
+    <h1>Napravi .EXE<br>od HTML ili Python</h1>
+    <p class="sub">Upload HTML ili Python fajl, podesi opcije, pushi na GitHub — automatski se builda .exe fajl.</p>
+  </header>
+
+  <!-- Mode selector -->
+  <div style="display:flex;gap:10px;margin-bottom:30px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px;">
+    <button id="modeHTML" onclick="setMode('html')" style="flex:1;padding:10px;border:none;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-family:'Syne',sans-serif;font-weight:800;font-size:13px;cursor:pointer;letter-spacing:1px;">🌐 HTML → EXE</button>
+    <button id="modePY"   onclick="setMode('py')"   style="flex:1;padding:10px;border:none;border-radius:8px;background:transparent;color:var(--muted);font-family:'Syne',sans-serif;font-weight:800;font-size:13px;cursor:pointer;letter-spacing:1px;">🐍 PYTHON → EXE</button>
+  </div>
+
+  <!-- HTA Warning -->
+  <div id="html-mode">
+  <div class="warn-box">
+    <div class="warn-icon">⚠️</div>
+    <div>
+      <div class="warn-title">ZAŠTO NE HTA?</div>
+      <div class="warn-text">
+        HTA (.hta) fajlovi koriste <b>Internet Explorer 11 engine</b> — nema Web Audio API, MediaRecorder, canvas.captureStream(), CSS variables, ES6+. Moderan HTML neće raditi.<br>
+        <b>Electron</b> koristi Chromium + Node.js — sve radi savršeno, builduje pravi <code>.exe</code> fajl.
+      </div>
+    </div>
+  </div>
+
+  <!-- Steps -->
+  <div class="steps">
+    <div class="step"><div class="step-n">01</div><div class="step-t">UPLOAD HTML</div><div class="step-d">Upload tvoj HTML fajl (CSS i JS mogu biti inline)</div></div>
+    <div class="step"><div class="step-n">02</div><div class="step-t">PODESI OPCIJE</div><div class="step-d">Ime app, verzija, veličina prozora, ikona...</div></div>
+    <div class="step"><div class="step-n">03</div><div class="step-t">PREUZMI + PUSHI</div><div class="step-d">Preuzmi ZIP, pushi na GitHub → dobij .exe automatski</div></div>
+  </div>
+
+  <!-- Upload card -->
+  <div class="card">
+    <div class="card-head"><div class="card-head-dot"></div><div class="card-title">1. UPLOAD FAJLOVI (HTML + CSS + JS + slike...)</div></div>
+    <div class="card-body">
+      <div id="dropzone">
+        <input type="file" id="htmlFile" accept=".html,.htm,.css,.js,.png,.jpg,.jpeg,.gif,.svg,.ico,.woff,.woff2,.ttf,.json" multiple onchange="loadFiles(this)">
+        <div class="dz-icon">📂</div>
+        <div class="dz-text"><b>Klikni ili prevuci jedan ili više fajlova</b><br>HTML, CSS, JS, slike, fontovi — sve zajedno</div>
+        <div id="file-name"></div>
+      </div>
+      <div id="file-list" style="margin-top:10px;display:none;">
+        <div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:var(--muted);margin-bottom:6px;">UČITANI FAJLOVI:</div>
+        <div id="file-list-items" style="font-family:'JetBrains Mono',monospace;font-size:11px;line-height:2;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Config card -->
+  <div class="card">
+    <div class="card-head"><div class="card-head-dot" style="background:var(--accent2);box-shadow:0 0 8px var(--accent2);"></div><div class="card-title">2. PODEŠAVANJA APP</div></div>
+    <div class="card-body">
+
+      <div class="row2">
+        <div class="field">
+          <label>IME APLIKACIJE</label>
+          <input type="text" id="appName" value="Moja App" placeholder="MojaApp">
+        </div>
+        <div class="field">
+          <label>VERZIJA</label>
+          <input type="text" id="appVersion" value="1.0.0" placeholder="1.0.0">
+        </div>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label>AUTOR</label>
+          <input type="text" id="appAuthor" value="nalgt" placeholder="Tvoje ime">
+        </div>
+        <div class="field">
+          <label>GITHUB REPO (opciono)</label>
+          <input type="text" id="appRepo" placeholder="nalgt/moja-app">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>OPIS</label>
+        <input type="text" id="appDesc" value="" placeholder="Kratki opis aplikacije...">
+      </div>
+
+      <div class="row3">
+        <div class="field">
+          <label>ŠIRINA PROZORA (px)</label>
+          <input type="number" id="winW" value="1280" min="400" max="3840">
+        </div>
+        <div class="field">
+          <label>VISINA PROZORA (px)</label>
+          <input type="number" id="winH" value="800" min="300" max="2160">
+        </div>
+        <div class="field">
+          <label>MIN ŠIRINA (px)</label>
+          <input type="number" id="winMinW" value="800" min="300">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>OPCIJE PROZORA</label>
+        <div class="check-group">
+          <label class="check-chip"><input type="checkbox" id="optResizable" checked> Resizable</label>
+          <label class="check-chip"><input type="checkbox" id="optFullscreen"> Fullscreen</label>
+          <label class="check-chip"><input type="checkbox" id="optFrame" checked> Frame (taskbar)</label>
+          <label class="check-chip"><input type="checkbox" id="optDevtools"> DevTools</label>
+          <label class="check-chip"><input type="checkbox" id="optContextmenu"> Context Menu</label>
+          <label class="check-chip"><input type="checkbox" id="optSingleInstance" checked> Single Instance</label>
+          <label class="check-chip"><input type="checkbox" id="optAutoUpdate"> Auto-updater</label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>IKONA PROZORA (izaberi emoji)</label>
+        <div class="icon-grid" id="iconGrid"></div>
+        <input type="text" id="iconEmoji" value="🎬" style="margin-top:8px;width:80px;text-align:center;font-size:18px;" placeholder="emoji">
+      </div>
+
+      <div class="field">
+        <label>TARGET PLATFORMA</label>
+        <div class="check-group">
+          <label class="check-chip"><input type="checkbox" id="platWin" checked> Windows (.exe)</label>
+          <label class="check-chip"><input type="checkbox" id="platMac"> macOS (.dmg)</label>
+          <label class="check-chip"><input type="checkbox" id="platLinux"> Linux (.AppImage)</label>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Generate -->
+  <button id="genBtn" onclick="generate()" disabled>
+    ⚡ GENERIŠI ELECTRON PROJEKAT (ZIP)
+  </button>
+
+  <div id="progress-wrap">
+    <div class="prog-bar-bg"><div class="prog-bar" id="progBar"></div></div>
+    <div class="prog-label" id="progLabel">Priprema fajlova...</div>
+  </div>
+
+  <!-- Output -->
+  <div id="output">
+    <div class="out-head">
+      <div class="out-title">✅ PROJEKAT SPREMAN</div>
+      <div id="out-size" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);"></div>
+    </div>
+    <div class="out-body">
+      <a class="dl-btn" id="dlBtn">⬇ PREUZMI ZIP</a>
+      <div class="tree" id="fileTree"></div>
+      <div class="inst">
+        <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:var(--muted);margin-bottom:10px;">KAKO DO .EXE — UPUTSTVO</div>
+        <div class="inst-step">
+          <div class="inst-n">01</div>
+          <div>
+            <div class="inst-t">Raspakuj ZIP</div>
+            <div class="inst-d">Raspakuj preuzeti ZIP fajl u folder na svom računaru.</div>
+          </div>
+        </div>
+        <div class="inst-step">
+          <div class="inst-n">02</div>
+          <div>
+            <div class="inst-t">Instaliraj Node.js</div>
+            <div class="inst-d">Preuzmi i instaliraj Node.js sa <b>nodejs.org</b> ako već nemaš. Provjeri sa <code>node -v</code> u terminalu.</div>
+          </div>
+        </div>
+        <div class="inst-step">
+          <div class="inst-n">03A</div>
+          <div>
+            <div class="inst-t">Lokalni build (brzo testiranje)</div>
+            <div class="inst-d">Otvori terminal u folderu, pokreni:<br>
+            <code>npm install</code> &nbsp;→&nbsp; <code>npm start</code> (za preview)<br>
+            <code>npm run build</code> (za pravi .exe u /dist folderu)</div>
+          </div>
+        </div>
+        <div class="inst-step">
+          <div class="inst-n">03B</div>
+          <div>
+            <div class="inst-t">GitHub Actions build (automatski)</div>
+            <div class="inst-d">
+              1. Napravi novi GitHub repo<br>
+              2. Pushi raspakovan ZIP sadržaj<br>
+              3. GitHub Actions automatski builda .exe<br>
+              4. Preuzmi iz <b>Releases</b> sekcije na GitHubu
+            </div>
+          </div>
+        </div>
+        <div class="inst-step">
+          <div class="inst-n">04</div>
+          <div>
+            <div class="inst-t">WebIntoApp alternativa</div>
+            <div class="inst-d">Za Android APK — i dalje koristi WebIntoApp sa tvojim GitHub Pages linkom. Electron je samo za Windows/Mac/Linux desktop.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Icon picker ───────────────────────────────────────────────────
+const icons = ['🎬','🎵','🎮','⚡','🔥','💻','🛠️','📱','🌐','🎨','📊','🚀','💡','🔒','🎯','⭐','💎','🌙','☀️','🦋'];
+const grid = document.getElementById('iconGrid');
+icons.forEach(ic => {
+    const d = document.createElement('div');
+    d.className = 'icon-opt' + (ic==='🎬'?' sel':'');
+    d.textContent = ic;
+    d.onclick = () => {
+        document.querySelectorAll('.icon-opt').forEach(x=>x.classList.remove('sel'));
+        d.classList.add('sel');
+        document.getElementById('iconEmoji').value = ic;
+    };
+    grid.appendChild(d);
+});
+
+// ── HTML multi-file loading ───────────────────────────────────────
+let htmlFiles = {}; // path -> content (string or dataURL)
+htmlContent = '';
+
+async function loadFiles(input) {
+    const files = Array.from(input.files);
+    if (!files.length) return;
+    htmlFiles = {};
+    htmlContent = '';
+
+    for (const f of files) {
+        const content = await readFileAuto(f);
+        htmlFiles[f.name] = { content, binary: isBinary(f.name) };
+        if (f.name.match(/\.html?$/i) && !htmlContent) {
+            htmlContent = typeof content === 'string' ? content : '';
+            // Auto-fill app name
+            const m = htmlContent.match(/<title[^>]*>([^<]+)<\/title>/i);
+            if (m && m[1].trim()) document.getElementById('appName').value = m[1].trim();
+        }
+    }
+
+    const names = Object.keys(htmlFiles);
+    document.getElementById('file-name').style.display = 'block';
+    document.getElementById('file-name').textContent = '✓ ' + names.length + ' fajl(ova) učitano';
+    document.getElementById('file-list').style.display = 'block';
+    document.getElementById('file-list-items').innerHTML = names.map(n => {
+        const icon = getFileIcon(n);
+        const size = (files.find(f=>f.name===n)?.size/1024||0).toFixed(1);
+        return `<span style="color:var(--green);">${icon} ${n}</span> <span style="color:var(--muted);">(${size} KB)</span>`;
+    }).join('<br>');
+
+    document.getElementById('genBtn').disabled = !htmlContent;
+    if (!htmlContent && names.length) document.getElementById('genBtn').disabled = false; // allow if no html
+}
+
+// ── Python multi-file loading ─────────────────────────────────────
+let pyFiles = {}; // filename -> {content, binary}
+pyContent = '';
+pyFileName = '';
+
+async function loadPyFiles(input) {
+    const selected = Array.from(input.files || []);
+    if (!selected.length) return;
+
+    pyFiles = {};
+    pyContent = '';
+    pyFileName = '';
+
+    const pySelect = document.getElementById('pyMainFile');
+    pySelect.innerHTML = '';
+    const status = document.getElementById('py-file-name');
+    status.style.display = 'block';
+    status.textContent = '⏳ Učitavam fajlove...';
+
+    try {
+        for (const file of selected) {
+            if (/\.zip$/i.test(file.name)) {
+                if (typeof JSZip === 'undefined') {
+                    throw new Error('ZIP podrška nije učitana. Proveri internet vezu i osveži stranicu.');
+                }
+
+                const archive = await JSZip.loadAsync(file);
+                const entries = Object.values(archive.files);
+
+                for (const entry of entries) {
+                    if (entry.dir) continue;
+
+                    // Ignore common operating-system and version-control noise.
+                    const path = entry.name.replace(/\\/g, '/').replace(/^\/+/, '');
+                    if (!path || path.startsWith('__MACOSX/') ||
+                        path.startsWith('.git/') || path.split('/').includes('__pycache__') ||
+                        path.split('/').includes('node_modules')) continue;
+
+                    const baseName = path.split('/').pop();
+                    const binary = isBinary(baseName);
+                    let content;
+
+                    if (binary) {
+                        const b64 = await entry.async('base64');
+                        const mime = getMimeType(baseName);
+                        content = `data:${mime};base64,${b64}`;
+                    } else {
+                        content = await entry.async('string');
+                    }
+
+                    pyFiles[path] = { content, binary };
+                }
+            } else {
+                const path = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
+                const content = await readFileAuto(file);
+                pyFiles[path] = { content, binary: isBinary(path) };
+            }
+        }
+
+        const pyNames = Object.keys(pyFiles)
+            .filter(name => /\.py$/i.test(name))
+            .sort((a, b) => {
+                const preferred = name => /(^|\/)(main|game|app)\.py$/i.test(name) ? 0 : 1;
+                return preferred(a) - preferred(b) || a.localeCompare(b);
+            });
+
+        if (!pyNames.length) {
+            throw new Error('U ZIP-u/fajlovima nisam pronašao nijedan .py fajl.');
+        }
+
+        for (const name of pyNames) {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            pySelect.appendChild(option);
+        }
+
+        pyFileName = pyNames[0];
+        pyContent = pyFiles[pyFileName].content;
+        pySelect.value = pyFileName;
+        document.getElementById('py-main-select-wrap').style.display =
+            pyNames.length > 1 ? 'block' : 'none';
+
+        pySelect.onchange = () => {
+            pyFileName = pySelect.value;
+            pyContent = pyFiles[pyFileName]?.content || '';
+            const shortName = pyFileName.split('/').pop().replace(/\.py$/i, '');
+            document.getElementById('pyAppName').value =
+                shortName.replace(/[_-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        };
+
+        // Reuse requirements.txt from the uploaded project when present.
+        const requirementsEntry = Object.entries(pyFiles).find(
+            ([name]) => name.toLowerCase().endsWith('requirements.txt')
+        );
+        if (requirementsEntry) {
+            const requirements = requirementsEntry[1].content
+                .split(/\r?\n/)
+                .filter(line => line.trim() && !/^\s*#/.test(line) &&
+                    !/^\s*pyinstaller(?:[<=>~!].*)?$/i.test(line))
+                .join('\n');
+            document.getElementById('pyRequirements').value = requirements;
+        }
+
+        const allNames = Object.keys(pyFiles).sort();
+        status.textContent = `✓ ${allNames.length} fajlova učitano (${pyNames.length} Python fajlova)`;
+        document.getElementById('py-file-list').style.display = 'block';
+        document.getElementById('py-file-list-items').innerHTML = allNames.map(name => {
+            const icon = getFileIcon(name);
+            const data = pyFiles[name];
+            const size = data.binary
+                ? Math.round((data.content.length * 3 / 4) / 1024)
+                : new Blob([data.content]).size / 1024;
+            return `<span style="color:${/\.py$/i.test(name) ? 'var(--yellow)' : 'var(--green)'};">${icon} ${name}</span> <span style="color:var(--muted);">(${size.toFixed(1)} KB)</span>`;
+        }).join('<br>');
+
+        document.getElementById('pyGenBtn').disabled = false;
+
+        const shortMain = pyFileName.split('/').pop().replace(/\.py$/i, '');
+        document.getElementById('pyAppName').value =
+            shortMain.replace(/[_-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        document.getElementById('pyRepoName').value =
+            shortMain.toLowerCase().replace(/[^a-z0-9]/g, '-');
+
+        input.value = '';
+    } catch (error) {
+        pyFiles = {};
+        pyContent = '';
+        pyFileName = '';
+        document.getElementById('pyGenBtn').disabled = true;
+        status.textContent = '❌ ' + error.message;
+        console.error(error);
+    }
+}
+
+// ── File helpers ──────────────────────────────────────────────────
+function isBinary(name) {
+    return /\.(png|jpg|jpeg|gif|ico|bmp|webp|svg|wav|mp3|ogg|mp4|ttf|otf|woff|woff2|eot)$/i.test(name);
+}
+
+function getMimeType(name) {
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const types = {
+        png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif',
+        bmp:'image/bmp', webp:'image/webp', svg:'image/svg+xml', ico:'image/x-icon',
+        wav:'audio/wav', mp3:'audio/mpeg', ogg:'audio/ogg', mp4:'video/mp4',
+        ttf:'font/ttf', otf:'font/otf', woff:'font/woff', woff2:'font/woff2',
+        eot:'application/vnd.ms-fontobject'
+    };
+    return types[ext] || 'application/octet-stream';
+}
+
+function getFileIcon(name) {
+    if (/\.zip$/i.test(name))              return '🗜️';
+    if (/\.html?$/i.test(name))            return '🌐';
+    if (/\.css$/i.test(name))              return '🎨';
+    if (/\.js$/i.test(name))               return '⚡';
+    if (/\.py$/i.test(name))               return '🐍';
+    if (/\.(png|jpg|jpeg|gif|ico|svg)$/i.test(name)) return '🖼️';
+    if (/\.(wav|mp3|ogg)$/i.test(name))    return '🎵';
+    if (/\.(ttf|woff|woff2)$/i.test(name)) return '🔤';
+    if (/\.json$/i.test(name))             return '📋';
+    return '📄';
+}
+
+function readFileAuto(file) {
+    return new Promise((res, rej) => {
+        if (isBinary(file.name)) {
+            const r = new FileReader();
+            r.onload = e => res(e.target.result); // dataURL
+            r.onerror = rej;
+            r.readAsDataURL(file);
+        } else {
+            const r = new FileReader();
+            r.onload = e => res(e.target.result); // text
+            r.onerror = rej;
+            r.readAsText(file);
+        }
+    });
+}
+
+function fileToBase64(dataURL) {
+    // strip "data:...;base64," prefix
+    return dataURL.split(',')[1] || '';
+}
+
+// ── Progress helper ───────────────────────────────────────────────
+function setProgress(pct, label) {
+    document.getElementById('progBar').style.width = pct + '%';
+    document.getElementById('progLabel').textContent = label;
+}
+
+// ── Generate ──────────────────────────────────────────────────────
+async function generate() {
+    if (!htmlContent) return;
+
+    const name      = document.getElementById('appName').value.trim() || 'MyApp';
+    const safeName  = name.replace(/[^a-zA-Z0-9_-]/g,'_');
+    const version   = document.getElementById('appVersion').value.trim() || '1.0.0';
+    const author    = document.getElementById('appAuthor').value.trim() || 'Unknown';
+    const desc      = document.getElementById('appDesc').value.trim() || name;
+    const repo      = document.getElementById('appRepo').value.trim();
+    const winW      = parseInt(document.getElementById('winW').value)    || 1280;
+    const winH      = parseInt(document.getElementById('winH').value)    || 800;
+    const winMinW   = parseInt(document.getElementById('winMinW').value) || 800;
+    const resizable = document.getElementById('optResizable').checked;
+    const fullscreen= document.getElementById('optFullscreen').checked;
+    const frame     = document.getElementById('optFrame').checked;
+    const devtools  = document.getElementById('optDevtools').checked;
+    const singleInst= document.getElementById('optSingleInstance').checked;
+    const platWin   = document.getElementById('platWin').checked;
+    const platMac   = document.getElementById('platMac').checked;
+    const platLinux = document.getElementById('platLinux').checked;
+
+    document.getElementById('genBtn').disabled = true;
+    document.getElementById('progress-wrap').style.display = 'block';
+    document.getElementById('output').style.display = 'none';
+
+    setProgress(10, 'Kreiram strukturu projekta...');
+    await sleep(120);
+
+    const zip = new JSZip();
+    const root = zip.folder(safeName);
+
+    // ── package.json ──────────────────────────────────────────────
+    setProgress(20, 'Generiram package.json...');
+    await sleep(80);
+
+    const targets = [];
+    if (platWin)   targets.push('"nsis"','"portable"');
+    if (platMac)   targets.push('"dmg"','"zip"');
+    if (platLinux) targets.push('"AppImage"','"deb"');
+
+    const pkg = {
+      name: safeName.toLowerCase(),
+      version,
+      description: desc,
+      author,
+      main: "main.js",
+      scripts: {
+        start: "electron .",
+        build: "electron-builder",
+        "build:win": "electron-builder --win",
+        "build:mac": "electron-builder --mac",
+        "build:linux": "electron-builder --linux",
+        "build:all": "electron-builder -mwl"
+      },
+      devDependencies: {
+        electron: "^29.0.0",
+        "electron-builder": "^24.0.0"
+      },
+      build: {
+        appId: `com.${author.toLowerCase().replace(/[^a-z0-9]/g,'')}.${safeName.toLowerCase()}`,
+        productName: name,
+        copyright: `Copyright © 2024 ${author}`,
+        directories: { output: "dist" },
+        files: ["main.js","index.html","assets/**/*","*.png","*.ico"],
+        win: {
+          target: platWin ? ["nsis","portable"] : [],
+          icon: "icon.ico"
+        },
+        mac: {
+          target: platMac ? ["dmg"] : [],
+          icon: "icon.icns"
+        },
+        linux: {
+          target: platLinux ? ["AppImage"] : [],
+          icon: "icon.png"
+        },
+        nsis: {
+          oneClick: false,
+          allowToChangeInstallationDirectory: true,
+          createDesktopShortcut: true,
+          createStartMenuShortcut: true
+        }
+      }
+    };
+    root.file('package.json', JSON.stringify(pkg, null, 2));
+
+    // ── main.js ───────────────────────────────────────────────────
+    setProgress(35, 'Generiram Electron main.js...');
+    await sleep(80);
+
+    const mainJs = `const { app, BrowserWindow, Menu, shell ${singleInst ? ', ipcMain' : ''} } = require('electron');
+const path = require('path');
+
+${singleInst ? `// Single instance lock
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) { app.quit(); process.exit(0); }
+` : ''}
+let mainWindow;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: ${winW},
+    height: ${winH},
+    minWidth: ${winMinW},
+    minHeight: 400,
+    title: ${JSON.stringify(name)},
+    resizable: ${resizable},
+    fullscreen: ${fullscreen},
+    frame: ${frame},
+    backgroundColor: '#0a0a0a',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: false,      // needed for local file access
+      allowRunningInsecureContent: true,
+      // Enable modern web APIs
+      experimentalFeatures: true,
+    },
+    show: false, // show after ready
+  });
+
+  mainWindow.loadFile('index.html');
+
+  // Show once ready (avoids white flash)
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();${devtools ? '\n    mainWindow.webContents.openDevTools();' : ''}
+  });
+
+${!frame ? `  // Custom drag region for frameless window
+  mainWindow.webContents.on('did-finish-load', () => {
+    mainWindow.webContents.insertCSS('body { -webkit-app-region: drag; } button, input, select, textarea, canvas, video, [class*="btn"], [class*="control"] { -webkit-app-region: no-drag; }');
+  });` : ''}
+
+  mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+${singleInst ? `app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});` : ''}
+
+app.whenReady().then(() => {
+  createWindow();
+${!document.getElementById('optContextmenu').checked ? `
+  // Disable context menu
+  app.on('browser-window-created', (_, win) => {
+    win.webContents.on('context-menu', (e) => e.preventDefault());
+  });` : ''}
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+
+// Open external links in default browser
+app.on('web-contents-created', (_, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http')) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+});
+`;
+    root.file('main.js', mainJs);
+
+    // ── index.html + extra files ───────────────────────────────────
+    setProgress(50, 'Dodajem tvoje fajlove...');
+    await sleep(60);
+
+    // Put all uploaded files into zip
+    const uploadedNames = Object.keys(htmlFiles);
+    if (uploadedNames.length > 0) {
+        for (const [fname, fdata] of Object.entries(htmlFiles)) {
+            if (fdata.binary) {
+                // base64 decode
+                root.file(fname, fdata.content.split(',')[1], { base64: true });
+            } else {
+                root.file(fname, fdata.content);
+            }
+        }
+        // Make sure there's always an index.html
+        if (!uploadedNames.some(n => n.match(/^index\.html?$/i)) && htmlContent) {
+            root.file('index.html', htmlContent);
+        }
+    } else {
+        root.file('index.html', htmlContent);
+    }
+
+    // ── .gitignore ────────────────────────────────────────────────
+    root.file('.gitignore', `node_modules/
+dist/
+out/
+.DS_Store
+*.log
+`);
+
+    // ── README.md ─────────────────────────────────────────────────
+    setProgress(60, 'Generiram README...');
+    await sleep(60);
+
+    root.file('README.md', `# ${name}
+
+${desc}
+
+## 🚀 Pokretanje (lokalno)
+
+\`\`\`bash
+npm install
+npm start
+\`\`\`
+
+## 📦 Build
+
+### Windows (.exe)
+\`\`\`bash
+npm run build:win
+\`\`\`
+
+### macOS (.dmg)
+\`\`\`bash
+npm run build:mac
+\`\`\`
+
+### Linux (.AppImage)
+\`\`\`bash
+npm run build:linux
+\`\`\`
+
+### Sve platforme
+\`\`\`bash
+npm run build:all
+\`\`\`
+
+Outputi su u \`/dist\` folderu.
+
+## 🤖 GitHub Actions (auto-build)
+
+Pushi kod na GitHub — Actions automatski builda i kreira Release sa .exe fajlom.
+
+---
+*Napravljeno sa [HTML → EXE Builder](https://nalgt.github.io/html-to-exe)*
+`);
+
+    // ── GitHub Actions workflow ───────────────────────────────────
+    setProgress(72, 'Generiram GitHub Actions workflow...');
+    await sleep(80);
+
+    const platforms = [];
+    if (platWin)   platforms.push(`{ os: 'windows-latest', script: 'build:win', artifact: 'dist/*.exe' }`);
+    if (platMac)   platforms.push(`{ os: 'macos-latest',   script: 'build:mac', artifact: 'dist/*.dmg' }`);
+    if (platLinux) platforms.push(`{ os: 'ubuntu-latest',  script: 'build:linux', artifact: 'dist/*.AppImage' }`);
+
+    const workflow = `name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:${platWin   ? `\n          - os: windows-latest\n            script: build:win\n            artifact: 'dist/*.exe'` : ''}${platMac   ? `\n          - os: macos-latest\n            script: build:mac\n            artifact: 'dist/*.dmg'` : ''}${platLinux ? `\n          - os: ubuntu-latest\n            script: build:linux\n            artifact: 'dist/*.AppImage'` : ''}
+
+    runs-on: \${{ matrix.os }}
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🔨 Build
+        run: npm run \${{ matrix.script }}
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+
+      - name: 📤 Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: \${{ matrix.os }}-build
+          path: \${{ matrix.artifact }}
+          if-no-files-found: warn
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+
+    steps:
+      - name: 📥 Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: 🚀 Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+`;
+    const ghDir = root.folder('.github').folder('workflows');
+    ghDir.file('build.yml', workflow);
+
+    // ── Icon placeholder ──────────────────────────────────────────
+    root.file('ICON_PLACEHOLDER.txt', `Zameni icon.ico, icon.icns, icon.png sa pravom ikonom.\n\nSajt za pravljenje ikona: https://www.icoconverter.com\nPreporučena veličina: 256x256 PNG → konvertuj u ICO\n`);
+
+    // ── Generate ZIP ──────────────────────────────────────────────
+    setProgress(88, 'Pakujem ZIP...');
+    await sleep(100);
+
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+
+    setProgress(100, '✅ Gotovo!');
+    await sleep(200);
+
+    // ── Show output ───────────────────────────────────────────────
+    const url = URL.createObjectURL(blob);
+    const dlBtn = document.getElementById('dlBtn');
+    dlBtn.href = url;
+    dlBtn.download = safeName + '_electron.zip';
+
+    document.getElementById('out-size').textContent = (blob.size/1024).toFixed(1) + ' KB';
+    document.getElementById('fileTree').innerHTML = `
+<span class="dir">📁 ${safeName}/</span>
+├── <span class="file">index.html</span>       <span class="desc">← tvoj fajl</span>
+├── <span class="file">main.js</span>          <span class="desc">← Electron entry point</span>
+├── <span class="file">package.json</span>     <span class="desc">← dependencies + build config</span>
+├── <span class="file">.gitignore</span>
+├── <span class="file">README.md</span>
+├── <span class="file">ICON_PLACEHOLDER.txt</span>
+└── <span class="dir">📁 .github/workflows/</span>
+    └── <span class="file">build.yml</span>    <span class="desc">← GitHub Actions (auto .exe)</span>`;
+
+    document.getElementById('output').style.display = 'block';
+    document.getElementById('progress-wrap').style.display = 'none';
+    document.getElementById('genBtn').disabled = false;
+    document.getElementById('deploy-card').style.display = 'block';
+    // Pre-fill repo name from app name
+    const safeRepo = safeName.toLowerCase().replace(/[^a-z0-9_-]/g,'-');
+    if (!document.getElementById('ghRepoName').dataset.manual)
+        document.getElementById('ghRepoName').value = safeRepo;
+    document.getElementById('output').scrollIntoView({ behavior: 'smooth' });
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+
+  </div><!-- end html-mode -->
+
+  <!-- ══ PYTHON MODE ══ -->
+  <div id="py-mode" style="display:none;">
+
+    <div class="warn-box" style="border-color:rgba(255,214,102,0.3);background:rgba(255,214,102,0.04);">
+      <div class="warn-icon">🐍</div>
+      <div>
+        <div class="warn-title" style="color:var(--yellow);">PYTHON → EXE (PyInstaller)</div>
+        <div class="warn-text">Upload tvoj <b style="color:var(--text);">.py fajl</b> — GitHub Actions instalira Python, sve dependencies i builduje <code>.exe</code> sa PyInstaller-om. Podržava pygame, tkinter, i sve ostale biblioteke.</div>
+      </div>
+    </div>
+
+    <!-- Upload PY -->
+    <div class="card">
+      <div class="card-head"><div class="card-head-dot" style="background:var(--yellow);box-shadow:0 0 8px var(--yellow);"></div><div class="card-title">1. UPLOAD PYTHON FAJLOVI + ASSETS</div></div>
+      <div class="card-body">
+        <div id="dropzone-py" style="border:2px dashed var(--border);border-radius:10px;padding:40px 20px;text-align:center;cursor:pointer;transition:border-color 0.2s,background 0.2s;position:relative;">
+          <input type="file" id="pyFile" accept=".zip,.py,.png,.jpg,.jpeg,.gif,.bmp,.webp,.svg,.ico,.wav,.mp3,.ogg,.mp4,.json,.txt,.csv,.ttf,.otf,.woff,.woff2,.toml,.yaml,.yml,.ini,.xml" multiple onchange="loadPyFiles(this)" style="position:absolute;inset:0;opacity:0;cursor:pointer;">
+          <div style="font-size:36px;margin-bottom:10px;">🐍</div>
+          <div class="dz-text"><b>Klikni ili prevuci ZIP projekta ili pojedinačne fajlove</b><br>ZIP sa .py kodovima, folderima, slikama, zvukovima, fontovima i ostalim assets — sve se raspakuje automatski</div>
+          <div id="py-file-name" style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green);margin-top:10px;display:none;"></div>
+        </div>
+        <div id="py-file-list" style="margin-top:10px;display:none;">
+          <div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:var(--muted);margin-bottom:6px;">UČITANI FAJLOVI:</div>
+          <div id="py-file-list-items" style="font-family:'JetBrains Mono',monospace;font-size:11px;line-height:2;"></div>
+        </div>
+        <div style="margin-top:10px;" id="py-main-select-wrap" style="display:none;">
+          <div class="field">
+            <label>GLAVNI FAJL (entry point)</label>
+            <select id="pyMainFile" style="background:#0b0b16;border:1px solid var(--border);color:var(--text);padding:10px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;width:100%;"></select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PY Config -->
+    <div class="card">
+      <div class="card-head"><div class="card-head-dot" style="background:var(--accent2);box-shadow:0 0 8px var(--accent2);"></div><div class="card-title">2. PODEŠAVANJA</div></div>
+      <div class="card-body">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field"><label>IME APP</label><input type="text" id="pyAppName" value="MojaIgra" placeholder="MojaIgra"></div>
+          <div class="field"><label>VERZIJA</label><input type="text" id="pyVersion" value="1.0.0"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field"><label>GITHUB USERNAME</label><input type="text" id="pyUsername" value="nalgt" placeholder="nalgt"></div>
+          <div class="field"><label>REPO IME</label><input type="text" id="pyRepoName" placeholder="moja-igra"></div>
+        </div>
+
+        <div class="field">
+          <label>PYTHON BIBLIOTEKE (requirements.txt)</label>
+          <textarea id="pyRequirements" placeholder="pygame&#10;numpy&#10;pillow&#10;requests&#10;(jedna po liniji)" style="background:#0b0b16;border:1px solid var(--border);color:var(--text);padding:10px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;width:100%;min-height:90px;resize:vertical;outline:none;"></textarea>
+        </div>
+
+        <div class="field">
+          <label>TIP APLIKACIJE</label>
+          <div class="check-group">
+            <label class="check-chip"><input type="radio" name="pyType" value="console"> 💻 Konzola (terminal)</label>
+            <label class="check-chip"><input type="radio" name="pyType" value="windowed" checked> 🖥️ GUI (bez terminala)</label>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>PYINSTALLER OPCIJE</label>
+          <div class="check-group">
+            <label class="check-chip"><input type="checkbox" id="pyOnefile" checked> --onefile (jedan .exe)</label>
+            <label class="check-chip"><input type="checkbox" id="pyClean" checked> --clean</label>
+            <label class="check-chip"><input type="checkbox" id="pyUPX"> --upx (manji fajl)</label>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>DODATNI FAJLOVI (opciono) — assets, slike, soundovi</label>
+          <input type="text" id="pyAddData" placeholder="assets;assets" style="background:#0b0b16;border:1px solid var(--border);color:var(--text);padding:10px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;width:100%;">
+          <div style="font-size:10px;color:var(--muted);margin-top:4px;">Format: <code>src;dest</code> npr. <code>assets;assets</code> ili <code>images;images</code></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- PY Generate button -->
+    <button id="pyGenBtn" onclick="generatePython()" disabled style="width:100%;padding:16px;background:linear-gradient(135deg,#f59e0b,#ffd166);border:none;border-radius:10px;color:#0a0a0a;font-family:'Syne',sans-serif;font-size:15px;font-weight:800;letter-spacing:1px;cursor:pointer;box-shadow:0 0 30px rgba(245,158,11,0.3);">
+      🐍 GENERIŠI PYTHON PROJEKAT (ZIP)
+    </button>
+
+    <div id="py-progress-wrap" style="display:none;margin-top:14px;">
+      <div class="prog-bar-bg"><div class="prog-bar" id="pyProgBar" style="background:linear-gradient(90deg,var(--yellow),var(--green));"></div></div>
+      <div class="prog-label" id="pyProgLabel">Priprema...</div>
+    </div>
+
+    <div id="py-output" style="display:none;margin-top:20px;background:var(--surface);border:1px solid rgba(0,229,160,0.3);border-radius:16px;overflow:hidden;">
+      <div style="background:rgba(0,229,160,0.08);padding:14px 20px;border-bottom:1px solid rgba(0,229,160,0.15);display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:var(--green);">✅ PYTHON PROJEKAT SPREMAN</div>
+      </div>
+      <div style="padding:20px;">
+        <a class="dl-btn" id="pyDlBtn">⬇ PREUZMI ZIP</a>
+        <div class="tree" id="pyFileTree" style="margin-top:12px;"></div>
+      </div>
+    </div>
+
+    <!-- PY GitHub Deploy -->
+    <div id="py-deploy-card" style="display:none;margin-top:20px;">
+    <div class="card" style="border-color:rgba(255,214,102,0.3);">
+      <div class="card-head" style="background:rgba(255,214,102,0.06);border-bottom-color:rgba(255,214,102,0.2);">
+        <div class="card-head-dot" style="background:var(--yellow);box-shadow:0 0 8px var(--yellow);"></div>
+        <div class="card-title" style="color:var(--yellow);">3. PUSHI NA GITHUB → DOBIJ .EXE</div>
+      </div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field"><label>GITHUB TOKEN</label><input type="password" id="pyGhToken" placeholder="ghp_xxx" autocomplete="off"></div>
+          <div class="field"><label>GITHUB USERNAME</label><input type="text" id="pyGhUsername" placeholder="nalgt"></div>
+        </div>
+        <button id="pyDeployBtn" onclick="deployPython()" style="width:100%;padding:14px;background:linear-gradient(135deg,#f59e0b,#ffd166);border:none;border-radius:10px;color:#0a0a0a;font-family:'Syne',sans-serif;font-size:14px;font-weight:800;letter-spacing:1px;cursor:pointer;">
+          🚀 KREIRAJ REPO + PUSHI NA GITHUB
+        </button>
+        <div id="py-deploy-progress" style="display:none;margin-top:14px;">
+          <div class="prog-bar-bg"><div class="prog-bar" id="pyDeployProgBar" style="background:linear-gradient(90deg,var(--yellow),var(--green));"></div></div>
+          <div class="prog-label" id="pyDeployProgLabel">Konektujem...</div>
+        </div>
+        <div id="py-deploy-result" style="display:none;margin-top:16px;"></div>
+      </div>
+    </div>
+    </div>
+
+  </div><!-- end py-mode -->
+<div id="deploy-card" style="display:none;position:relative;z-index:1;max-width:860px;margin:-10px auto 60px;padding:0 20px;">
+<div class="card" style="border-color:rgba(255,214,102,0.3);">
+  <div class="card-head" style="background:rgba(255,214,102,0.06);border-bottom-color:rgba(255,214,102,0.2);">
+    <div class="card-head-dot" style="background:var(--yellow);box-shadow:0 0 8px var(--yellow);"></div>
+    <div class="card-title" style="color:var(--yellow);">3. PUSHI DIREKTNO NA GITHUB — bez odlaska na drugi sajt</div>
+  </div>
+  <div class="card-body">
+
+    <div style="background:rgba(255,214,102,0.05);border:1px solid rgba(255,214,102,0.15);border-radius:8px;padding:12px 14px;margin-bottom:16px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:var(--yellow);margin-bottom:6px;">🔑 KAKO DA NAPRAVIŠ TOKEN (jednom)</div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+        1. <a href="https://github.com/settings/tokens/new" target="_blank" style="color:var(--accent);">github.com/settings/tokens/new</a><br>
+        2. Note: <code>electron-builder</code> &nbsp;|&nbsp; Expiration: <code>No expiration</code><br>
+        3. Checkuj: ✅ <code>repo</code> &nbsp;✅ <code>workflow</code><br>
+        4. Klikni <b style="color:var(--text);">Generate token</b> → kopiraj i nalepi ispod
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="field">
+        <label>GITHUB TOKEN</label>
+        <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>GITHUB USERNAME</label>
+        <input type="text" id="ghUsername" placeholder="nalgt">
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="field">
+        <label>IME REPO-A (kreiraće se)</label>
+        <input type="text" id="ghRepoName" placeholder="moja-app">
+      </div>
+      <div class="field">
+        <label>VIDLJIVOST</label>
+        <select id="ghVisibility">
+          <option value="public">Public (besplatno Actions)</option>
+          <option value="private">Private</option>
+        </select>
+      </div>
+    </div>
+
+    <button id="deployBtn" onclick="deployToGitHub()" style="
+      width:100%;padding:14px;margin-top:6px;
+      background:linear-gradient(135deg,#f59e0b,#ffd166);
+      border:none;border-radius:10px;color:#0a0a0a;
+      font-family:'Syne',sans-serif;font-size:14px;font-weight:800;
+      letter-spacing:1px;cursor:pointer;
+      box-shadow:0 0 25px rgba(245,158,11,0.3);transition:transform 0.1s;">
+      🚀 KREIRAJ REPO + PUSHI SVE NA GITHUB
+    </button>
+
+    <div id="deploy-progress" style="display:none;margin-top:14px;">
+      <div class="prog-bar-bg"><div class="prog-bar" id="deployProgBar" style="background:linear-gradient(90deg,var(--yellow),var(--green));"></div></div>
+      <div class="prog-label" id="deployProgLabel">Konektujem se...</div>
+    </div>
+    <div id="deploy-result" style="display:none;margin-top:16px;"></div>
+
+  </div>
+</div>
+</div>
+
+<script>
+async function deployToGitHub() {
+    const token    = document.getElementById('ghToken').value.trim();
+    const username = document.getElementById('ghUsername').value.trim();
+    const repoName = (document.getElementById('ghRepoName').value.trim()||'moja-app').toLowerCase().replace(/[^a-z0-9_-]/g,'-');
+    const visibility = document.getElementById('ghVisibility').value;
+
+    if (!token)    { deployErr('❌ Unesi GitHub token!'); return; }
+    if (!username) { deployErr('❌ Unesi GitHub username!'); return; }
+    if (!htmlContent) { deployErr('❌ Prvo upload-uj HTML fajl!'); return; }
+
+    document.getElementById('deployBtn').disabled = true;
+    document.getElementById('deploy-progress').style.display = 'block';
+    document.getElementById('deploy-result').style.display = 'none';
+
+    const h = {
+        'Authorization': 'token ' + token,
+        'Content-Type': 'application/json',
+        'Accept': 'application/vnd.github.v3+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+
+    const name      = document.getElementById('appName').value.trim() || 'MyApp';
+    const safeName  = name.replace(/[^a-zA-Z0-9_-]/g,'_');
+    const version   = document.getElementById('appVersion').value.trim() || '1.0.0';
+    const desc      = document.getElementById('appDesc').value.trim() || name;
+    const winW      = parseInt(document.getElementById('winW').value) || 1280;
+    const winH      = parseInt(document.getElementById('winH').value) || 800;
+    const winMinW   = parseInt(document.getElementById('winMinW').value) || 800;
+    const resizable = document.getElementById('optResizable').checked;
+    const fullscreen= document.getElementById('optFullscreen').checked;
+    const frame2    = document.getElementById('optFrame').checked;
+    const devtools  = document.getElementById('optDevtools').checked;
+    const singleInst= document.getElementById('optSingleInstance').checked;
+    const platWin   = document.getElementById('platWin').checked;
+    const platMac   = document.getElementById('platMac').checked;
+    const platLinux = document.getElementById('platLinux').checked;
+
+    try {
+        // 1. Check/create repo
+        deployProg(8, '🔍 Provjeram repo...');
+        const check = await fetch(`https://api.github.com/repos/${username}/${repoName}`, { headers: h });
+
+        if (check.status === 404) {
+            deployProg(14, '📁 Kreiram novi repo...');
+            const cr = await fetch('https://api.github.com/user/repos', {
+                method: 'POST', headers: h,
+                body: JSON.stringify({ name: repoName, description: desc, private: visibility==='private', auto_init: false })
+            });
+            if (!cr.ok) { const e=await cr.json(); throw new Error('Kreiranje repo: '+(e.message||cr.status)); }
+            await sleep(1200);
+        } else if (!check.ok) {
+            const e = await check.json(); throw new Error('GitHub: '+(e.message||check.status));
+        } else {
+            deployProg(14, '📁 Repo postoji — ažuriram fajlove...');
+        }
+
+        // 2. Build file contents
+        const files = buildFiles(safeName, name, version, username, desc, winW, winH, winMinW,
+            resizable, fullscreen, frame2, devtools, singleInst, platWin, platMac, platLinux);
+
+        const keys = Object.keys(files);
+        for (let i = 0; i < keys.length; i++) {
+            const path = keys[i];
+            const content = files[path];
+            deployProg(18 + Math.floor(((i+1)/keys.length)*74), `📤 ${path} (${i+1}/${keys.length})`);
+
+            // Get SHA if exists
+            let sha = null;
+            try {
+                const ex = await fetch(`https://api.github.com/repos/${username}/${repoName}/contents/${path}`, { headers: h });
+                if (ex.ok) { const d=await ex.json(); sha=d.sha; }
+            } catch(e) {}
+
+            const body = { message: `chore: add ${path}`, content: btoa(unescape(encodeURIComponent(content))), branch: 'main' };
+            if (sha) body.sha = sha;
+
+            const pr = await fetch(`https://api.github.com/repos/${username}/${repoName}/contents/${path}`, {
+                method: 'PUT', headers: h, body: JSON.stringify(body)
+            });
+            if (!pr.ok) { const e=await pr.json(); throw new Error(`Push ${path}: `+(e.message||pr.status)); }
+            await sleep(80);
+        }
+
+        deployProg(100, '🎉 Sve pushano!');
+
+        const repoUrl = `https://github.com/${username}/${repoName}`;
+        document.getElementById('deploy-result').style.display = 'block';
+        document.getElementById('deploy-result').innerHTML = `
+<div style="background:rgba(0,229,160,0.07);border:1px solid rgba(0,229,160,0.3);border-radius:10px;padding:16px;">
+  <div style="font-size:13px;font-weight:800;color:var(--green);margin-bottom:12px;">✅ PUSHANO NA GITHUB!</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+    <a href="${repoUrl}" target="_blank" class="dl-btn">📁 Otvori Repo</a>
+    <a href="${repoUrl}/actions" target="_blank" class="dl-btn">⚙️ Actions (build ovde)</a>
+    <a href="${repoUrl}/releases" target="_blank" class="dl-btn">📦 Releases (.exe)</a>
+  </div>
+  <div style="font-size:12px;color:var(--muted);line-height:1.9;">
+    <b style="color:var(--text);">Za .exe odmah:</b><br>
+    1. Klikni <b>⚙️ Actions</b> → <b>Build & Release</b> → <b>Run workflow</b> → <b>Run workflow</b><br>
+    2. Čekaj ~5 min dok se builda<br>
+    3. Preuzmi <code>.exe</code> iz <b>📦 Releases</b><br><br>
+    <b style="color:var(--yellow);">Za sledeći put</b> — samo promijeni HTML fajl, generiši ponovo i klikni deploy!
+  </div>
+</div>`;
+
+    } catch(err) { deployErr('❌ ' + err.message); }
+
+    document.getElementById('deployBtn').disabled = false;
+    document.getElementById('deploy-progress').style.display = 'none';
+}
+
+function deployProg(pct, label) {
+    document.getElementById('deployProgBar').style.width = pct + '%';
+    document.getElementById('deployProgLabel').textContent = label;
+}
+function deployErr(msg) {
+    document.getElementById('deploy-progress').style.display = 'none';
+    document.getElementById('deploy-result').style.display = 'block';
+    document.getElementById('deploy-result').innerHTML = `<div style="background:rgba(255,101,132,0.08);border:1px solid rgba(255,101,132,0.3);border-radius:8px;padding:12px;font-size:12px;color:var(--accent2);">${msg}</div>`;
+    document.getElementById('deployBtn').disabled = false;
+}
+
+function buildFiles(safeName, name, version, username, desc, winW, winH, winMinW,
+    resizable, fullscreen, frame2, devtools, singleInst, platWin, platMac, platLinux) {
+
+    const pkg = {
+        name: safeName.toLowerCase(), version, description: desc, author: username, main: "main.js",
+        scripts: { start:"electron .", build:"electron-builder", "build:win":"electron-builder --win", "build:mac":"electron-builder --mac", "build:linux":"electron-builder --linux" },
+        devDependencies: { electron:"^29.0.0", "electron-builder":"^24.0.0" },
+        build: {
+            appId:`com.${username}.${safeName.toLowerCase()}`, productName:name,
+            directories:{ output:"dist" }, files:["main.js","index.html"],
+            win:{ target: platWin?["nsis","portable"]:[] },
+            mac:{ target: platMac?["dmg"]:[] },
+            linux:{ target: platLinux?["AppImage"]:[] },
+            nsis:{ oneClick:false, allowToChangeInstallationDirectory:true, createDesktopShortcut:true }
+        }
+    };
+
+    const mainJs = `const { app, BrowserWindow, shell } = require('electron');
+${singleInst ? `const lock = app.requestSingleInstanceLock();\nif (!lock) { app.quit(); }` : ''}
+let win;
+function createWindow() {
+  win = new BrowserWindow({
+    width:${winW}, height:${winH}, minWidth:${winMinW}, minHeight:400,
+    title:${JSON.stringify(name)}, resizable:${resizable}, fullscreen:${fullscreen}, frame:${frame2},
+    backgroundColor:'#0a0a0a', show:false,
+    webPreferences:{ nodeIntegration:false, contextIsolation:true, webSecurity:false }
+  });
+  win.loadFile('index.html');
+  win.once('ready-to-show', () => { win.show();${devtools?' win.webContents.openDevTools();':''} });
+  win.on('closed', () => { win = null; });
+}
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('activate', () => { if (!win) createWindow(); });
+app.on('web-contents-created', (_,c) => {
+  c.setWindowOpenHandler(({url}) => { if(url.startsWith('http')) shell.openExternal(url); return {action:'deny'}; });
+});`;
+
+    const workflow = `name: Build & Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:${platWin?'\n          - { os: windows-latest, script: build:win }':''}${platMac?'\n          - { os: macos-latest, script: build:mac }':''}${platLinux?'\n          - { os: ubuntu-latest, script: build:linux }':''}
+    runs-on: \${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20', cache: 'npm' }
+      - run: npm ci
+      - run: npm run \${{ matrix.script }}
+        env: { GH_TOKEN: \${{ secrets.GITHUB_TOKEN }} }
+      - uses: actions/upload-artifact@v4
+        with: { name: '\${{ matrix.os }}', path: dist/* }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - uses: softprops/action-gh-release@v2
+        with: { files: 'artifacts/**/*', generate_release_notes: true }
+        env: { GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }} }`;
+
+    // Include all uploaded files
+    const allFiles = {};
+    for (const [fname, fdata] of Object.entries(htmlFiles)) {
+        allFiles[fname] = fdata.content; // text or dataURL
+    }
+    if (!Object.keys(allFiles).some(k => k.match(/^index\.html?$/i))) {
+        allFiles['index.html'] = htmlContent;
+    }
+
+    return {
+        ...allFiles,
+        'main.js': mainJs,
+        'package.json': JSON.stringify(pkg, null, 2),
+        '.gitignore': 'node_modules/\ndist/\n.DS_Store\n',
+        'README.md': `# ${name}\n\n${desc}\n\n\`\`\`\nnpm install && npm start\n\`\`\``,
+        '.github/workflows/build.yml': workflow
+    };
+}
+function setMode(mode) {
+    document.getElementById('html-mode').style.display   = mode==='html' ? 'block' : 'none';
+    document.getElementById('py-mode').style.display     = mode==='py'   ? 'block' : 'none';
+    document.getElementById('deploy-card').style.display = mode==='html' ? '' : 'none';
+    const btnH = document.getElementById('modeHTML');
+    const btnP = document.getElementById('modePY');
+    if (mode==='html') {
+        btnH.style.background = 'linear-gradient(135deg,var(--accent),var(--accent2))'; btnH.style.color='#fff';
+        btnP.style.background = 'transparent'; btnP.style.color='var(--muted)';
+    } else {
+        btnP.style.background = 'linear-gradient(135deg,#f59e0b,#ffd166)'; btnP.style.color='#0a0a0a';
+        btnH.style.background = 'transparent'; btnH.style.color='var(--muted)';
+    }
+}
+
+// ── Python file loading ───────────────────────────────────────────
+let pyContent = '';
+let pyFileName = '';
+
+function loadPyFile(input) {
+    const f = input.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = e => {
+        pyContent  = e.target.result;
+        pyFileName = f.name;
+        document.getElementById('py-file-name').style.display = 'block';
+        document.getElementById('py-file-name').textContent = '✓ ' + f.name + ' (' + (f.size/1024).toFixed(1) + ' KB)';
+        document.getElementById('pyGenBtn').disabled = false;
+        // Auto fill name from filename
+        const name = f.name.replace('.py','').replace(/[_-]/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+        document.getElementById('pyAppName').value = name;
+        document.getElementById('pyRepoName').value = f.name.replace('.py','').toLowerCase().replace(/[^a-z0-9]/g,'-');
+    };
+    r.readAsText(f);
+}
+
+// ── Generate Python project ZIP ───────────────────────────────────
+async function generatePython() {
+    if (!pyContent) return;
+
+    const appName   = document.getElementById('pyAppName').value.trim() || 'MojaIgra';
+    const version   = document.getElementById('pyVersion').value.trim() || '1.0.0';
+    const username  = document.getElementById('pyUsername').value.trim() || 'user';
+    const repoName  = document.getElementById('pyRepoName').value.trim() || appName.toLowerCase();
+    const reqs      = document.getElementById('pyRequirements').value.trim();
+    const pyType    = document.querySelector('input[name="pyType"]:checked').value;
+    const onefile   = document.getElementById('pyOnefile').checked;
+    const clean     = document.getElementById('pyClean').checked;
+    const upx       = document.getElementById('pyUPX').checked;
+    const addData   = document.getElementById('pyAddData').value.trim();
+
+    document.getElementById('pyGenBtn').disabled = true;
+    document.getElementById('py-progress-wrap').style.display = 'block';
+
+    const setProg = (p, l) => {
+        document.getElementById('pyProgBar').style.width = p+'%';
+        document.getElementById('pyProgLabel').textContent = l;
+    };
+
+    setProg(15, 'Kreiram strukturu...');
+    await sleep(100);
+
+    const zip  = new JSZip();
+    const root = zip.folder(repoName);
+
+    // Add all uploaded files
+    for (const [fname, fdata] of Object.entries(pyFiles)) {
+        if (fdata.binary) {
+            root.file(fname, fdata.content.split(',')[1], { base64: true });
+        } else {
+            root.file(fname, fdata.content);
+        }
+    }
+
+    // requirements.txt
+    const reqLines = (reqs ? reqs + '\npyinstaller\n' : 'pyinstaller\n');
+    root.file('requirements.txt', reqLines);
+
+    // Include uploaded image/audio/font/data assets in the EXE automatically.
+    const assetExt = /\.(png|jpe?g|gif|bmp|webp|svg|ico|wav|mp3|ogg|mp4|ttf|otf|woff2?|json|csv|txt)$/i;
+    const autoDataFlags = Object.keys(pyFiles)
+        .filter(path => assetExt.test(path))
+        .map(path => {
+            const destination = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.';
+            return `--add-data "${path};${destination}"`;
+        });
+
+    // Build flags
+    const flags = [
+        onefile  ? '--onefile'    : '--onedir',
+        pyType === 'windowed' ? '--windowed' : '--console',
+        clean    ? '--clean'      : '',
+        upx      ? ''             : '--noupx',
+        ...autoDataFlags,
+        addData  ? `--add-data "${addData}"` : '',
+        `--name "${appName}"`,
+    ].filter(Boolean).join(' \\\n          ');
+
+    // GitHub Actions workflow
+    const workflow = `name: Build Python EXE
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller ${flags} ${pyFileName || 'main.py'}
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${appName}-windows
+          path: dist/${onefile ? appName + '.exe' : appName + '/**/*'}
+`;
+    root.folder('.github').folder('workflows').file('build.yml', workflow);
+
+    // README
+    root.file('README.md', `# ${appName}\n\nPython aplikacija buildovana sa PyInstaller.\n\n## Pokretanje lokalno\n\`\`\`\npip install -r requirements.txt\npython ${pyFileName || 'main.py'}\n\`\`\`\n`);
+    root.file('.gitignore', '__pycache__/\n*.pyc\ndist/\nbuild/\n*.spec\n.DS_Store\n');
+
+    setProg(70, 'Pakujem ZIP...');
+    await sleep(100);
+
+    const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE', compressionOptions:{level:6} });
+
+    setProg(100, '✅ Gotovo!');
+    await sleep(150);
+
+    const url = URL.createObjectURL(blob);
+    document.getElementById('pyDlBtn').href = url;
+    document.getElementById('pyDlBtn').download = repoName + '_python_exe.zip';
+    const uploadedCount = Object.keys(pyFiles).length;
+    const assetCount = Object.keys(pyFiles).filter(name => !/\.py$/i.test(name)).length;
+    document.getElementById('pyFileTree').innerHTML = `
+<span class="dir">📁 ${repoName}/</span>
+├── <span class="file">${pyFileName || 'main.py'}</span> <span class="desc">← glavni Python fajl</span>
+├── <span class="file">... ${uploadedCount} uploadovanih fajlova</span> <span class="desc">← Python moduli + assets (${assetCount} ostalih)</span>
+├── <span class="file">requirements.txt</span> <span class="desc">← biblioteke + PyInstaller</span>
+├── <span class="file">.gitignore</span>
+├── <span class="file">README.md</span>
+└── <span class="dir">📁 .github/workflows/</span>
+    └── <span class="file">build.yml</span> <span class="desc">← GitHub Actions → .exe</span>`;
+
+    document.getElementById('py-output').style.display = 'block';
+    document.getElementById('py-deploy-card').style.display = 'block';
+    document.getElementById('pyGhUsername').value = username;
+    document.getElementById('py-progress-wrap').style.display = 'none';
+    document.getElementById('pyGenBtn').disabled = false;
+
+    // Store for deploy
+    window._pyFiles = buildPyFiles(appName, repoName, username, pyFileName, reqs, pyType, onefile, clean, upx, addData, version);
+    document.getElementById('py-output').scrollIntoView({ behavior:'smooth' });
+}
+
+function buildPyFiles(appName, repoName, username, pyFile, reqs, pyType, onefile, clean, upx, addData, version) {
+    const reqLines = (reqs ? reqs + '\npyinstaller\n' : 'pyinstaller\n');
+    const flags = [
+        onefile  ? '--onefile'    : '--onedir',
+        pyType === 'windowed' ? '--windowed' : '--console',
+        clean    ? '--clean'      : '',
+        upx      ? ''             : '--noupx',
+        addData  ? `--add-data "${addData}"` : '',
+        `--name "${appName}"`,
+    ].filter(Boolean).join(' \\\n          ');
+
+    const workflow = `name: Build Python EXE
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller ${flags} ${pyFile || 'main.py'}
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${appName}-windows
+          path: dist/*
+`;
+    return {
+        [pyFile || 'main.py']:         pyContent,
+        'requirements.txt':            reqLines,
+        '.github/workflows/build.yml': workflow,
+        '.gitignore':                  '__pycache__/\n*.pyc\ndist/\nbuild/\n*.spec\n',
+        'README.md':                   `# ${appName}\n\n\`\`\`\npip install -r requirements.txt\npython ${pyFile}\n\`\`\`\n`
+    };
+}
+
+// ── Python GitHub Deploy ──────────────────────────────────────────
+async function deployPython() {
+    const token    = document.getElementById('pyGhToken').value.trim();
+    const username = document.getElementById('pyGhUsername').value.trim();
+    const repoName = (document.getElementById('pyRepoName').value.trim()||'moja-igra').toLowerCase().replace(/[^a-z0-9_-]/g,'-');
+
+    if (!token)    { pyDeployErr('❌ Unesi GitHub token!'); return; }
+    if (!username) { pyDeployErr('❌ Unesi GitHub username!'); return; }
+    if (!pyContent){ pyDeployErr('❌ Prvo upload-uj .py fajl!'); return; }
+
+    document.getElementById('pyDeployBtn').disabled = true;
+    document.getElementById('py-deploy-progress').style.display = 'block';
+    document.getElementById('py-deploy-result').style.display = 'none';
+
+    const h = {
+        'Authorization': 'token ' + token,
+        'Content-Type': 'application/json',
+        'Accept': 'application/vnd.github.v3+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+
+    try {
+        pyDeployProg(10, '🔍 Provjeram repo...');
+        const check = await fetch(`https://api.github.com/repos/${username}/${repoName}`, { headers: h });
+
+        if (check.status === 404) {
+            pyDeployProg(18, '📁 Kreiram repo...');
+            const cr = await fetch('https://api.github.com/user/repos', {
+                method:'POST', headers:h,
+                body: JSON.stringify({ name:repoName, private:false, auto_init:false })
+            });
+            if (!cr.ok) { const e=await cr.json(); throw new Error(e.message||cr.status); }
+            await sleep(1200);
+        }
+
+        const files = window._pyFiles || buildPyFiles(
+            document.getElementById('pyAppName').value, repoName, username,
+            pyFileName, document.getElementById('pyRequirements').value,
+            document.querySelector('input[name="pyType"]:checked').value,
+            document.getElementById('pyOnefile').checked,
+            document.getElementById('pyClean').checked,
+            document.getElementById('pyUPX').checked,
+            document.getElementById('pyAddData').value, '1.0.0'
+        );
+        // Add all uploaded py files and assets
+        for (const [fname, fdata] of Object.entries(pyFiles)) {
+            files[fname] = fdata.content;
+        }
+
+        const keys = Object.keys(files);
+        for (let i=0; i<keys.length; i++) {
+            const path = keys[i];
+            pyDeployProg(20 + Math.floor(((i+1)/keys.length)*70), `📤 ${path} (${i+1}/${keys.length})`);
+            let sha = null;
+            try { const ex=await fetch(`https://api.github.com/repos/${username}/${repoName}/contents/${path}`,{headers:h}); if(ex.ok){const d=await ex.json();sha=d.sha;} } catch(e){}
+            const fdata = htmlFiles[path] || pyFiles[path];
+            const isBin = fdata?.binary;
+            const rawContent = files[path];
+            const b64 = isBin
+                ? rawContent.split(',')[1]
+                : btoa(unescape(encodeURIComponent(rawContent)));
+            const body = { message:`add ${path}`, content: b64, branch:'main' };
+            if (sha) body.sha = sha;
+            const pr = await fetch(`https://api.github.com/repos/${username}/${repoName}/contents/${path}`,{method:'PUT',headers:h,body:JSON.stringify(body)});
+            if (!pr.ok) { const e=await pr.json(); throw new Error(`${path}: `+(e.message||pr.status)); }
+            await sleep(80);
+        }
+
+        pyDeployProg(100, '🎉 Gotovo!');
+        const repoUrl = `https://github.com/${username}/${repoName}`;
+        document.getElementById('py-deploy-result').style.display='block';
+        document.getElementById('py-deploy-result').innerHTML=`
+<div style="background:rgba(0,229,160,0.07);border:1px solid rgba(0,229,160,0.3);border-radius:10px;padding:16px;">
+  <div style="font-size:13px;font-weight:800;color:var(--green);margin-bottom:12px;">✅ PUSHANO!</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <a href="${repoUrl}" target="_blank" class="dl-btn">📁 Repo</a>
+    <a href="${repoUrl}/actions" target="_blank" class="dl-btn">⚙️ Actions (pokreni build)</a>
+    <a href="${repoUrl}/actions" target="_blank" class="dl-btn">📦 Preuzmi .exe</a>
+  </div>
+  <div style="font-size:12px;color:var(--muted);line-height:1.9;">
+    <b style="color:var(--text);">Kako do .exe:</b><br>
+    1. Klikni ⚙️ Actions → <b>Build Python EXE</b> → <b>Run workflow</b><br>
+    2. Čekaj ~3-5 minuta<br>
+    3. Klikni na zeleni ✅ run → skrolaj dole → preuzmi <b>Artifacts</b>
+  </div>
+</div>`;
+    } catch(err) { pyDeployErr('❌ '+err.message); }
+
+    document.getElementById('pyDeployBtn').disabled=false;
+    document.getElementById('py-deploy-progress').style.display='none';
+}
+
+</script>
+</body>
+</html>
+</script>
